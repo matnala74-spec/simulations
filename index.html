@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Heat Conduction Lab - Particle Model</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&family=Roboto+Mono:wght@500&display=swap" rel="stylesheet">
+    <style>
+        * {
+            -webkit-tap-highlight-color: transparent; /* Prevents gray tap highlight on iOS */
+        }
+        body {
+            font-family: 'Fredoka', sans-serif;
+            overscroll-behavior: none; /* Prevents bounce effect on iOS */
+        }
+        .font-mono {
+            font-family: 'Roboto Mono', monospace;
+        }
+        
+        /* Light Theme Grid Background */
+        .bg-grid {
+            background-color: #f8fafc;
+            background-image: linear-gradient(rgba(0, 0, 0, 0.05) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(0, 0, 0, 0.05) 1px, transparent 1px);
+            background-size: 30px 30px;
+        }
+
+        /* Canvas needs to capture touch without scrolling the page */
+        #simCanvas {
+            touch-action: none;
+        }
+
+        /* Custom range slider styling */
+        input[type=range] {
+            -webkit-appearance: none; 
+            background: transparent; 
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 40px; /* Much larger target for iPad touch */
+            width: 40px;
+            border-radius: 50%;
+            background: #f59e0b;
+            border: 3px solid #fff;
+            margin-top: -14px;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 12px; /* Thicker track */
+            cursor: pointer;
+            background: #cbd5e1;
+            border-radius: 6px;
+        }
+        
+        .btn-glow {
+            transition: all 0.2s ease;
+        }
+        .btn-glow:active {
+            transform: scale(0.95); /* Tactile feedback */
+        }
+    </style>
+</head>
+<body class="bg-grid text-gray-800 min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-white/90 backdrop-blur border-b border-gray-200 p-4 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-5xl mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gradient-to-br from-orange-500 to-red-600 rounded-full flex items-center justify-center shadow-md shadow-orange-500/30">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-xl md:text-2xl font-bold text-gray-900 tracking-wide">Heat Lab</h1>
+                </div>
+            </div>
+            <div class="bg-gray-100 px-3 py-2 rounded-xl border border-gray-200 flex items-center gap-2 shadow-inner">
+                <span class="hidden md:inline text-xs text-gray-500 uppercase font-bold">Timer</span>
+                <div id="timerDisplay" class="text-2xl md:text-3xl font-mono font-bold text-orange-600 min-w-[80px] text-right">00.0s</div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow flex flex-col items-center p-4 gap-6 w-full max-w-5xl mx-auto">
+        
+        <!-- Simulation Canvas Container -->
+        <div class="relative w-full">
+            <div class="relative bg-white rounded-2xl shadow-xl border border-gray-300 overflow-hidden w-full aspect-[2/1] md:aspect-[2.2/1]">
+                <canvas id="simCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+                
+                <!-- Sensor Readout Overlay (Floating Thermometer) -->
+                <div id="sensor-tooltip" class="absolute hidden bg-white/95 backdrop-blur-md border border-gray-200 px-4 py-3 rounded-xl text-sm pointer-events-none shadow-xl transform -translate-x-1/2 -translate-y-full mt-[-15px] z-20 min-w-[100px] text-center">
+                    <div class="flex flex-col items-center">
+                        <span class="text-gray-500 text-[10px] uppercase tracking-wider font-bold mb-1">Temperature</span>
+                        <div class="flex items-baseline gap-1">
+                            <span id="tooltip-temp" class="text-3xl font-mono font-bold text-gray-900">--</span>
+                            <span class="text-gray-500 font-bold">°C</span>
+                        </div>
+                    </div>
+                    <!-- Little triangle pointer -->
+                    <div class="absolute bottom-0 left-1/2 transform -translate-x-1/2 translate-y-full w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[8px] border-t-white filter drop-shadow-sm"></div>
+                </div>
+
+                <!-- Animated Heat Source Graphic -->
+                <div class="absolute left-4 md:left-6 bottom-0 w-20 md:w-24 h-24 md:h-32 pointer-events-none flex justify-center items-end z-10">
+                    <div id="flame-outer" class="absolute bottom-0 w-12 md:w-16 h-20 md:h-28 bg-gradient-to-t from-orange-500 via-orange-300 to-transparent rounded-[50%] opacity-0 blur-md transition-all duration-500 transform scale-y-0 origin-bottom"></div>
+                    <div id="flame-inner" class="absolute bottom-0 w-8 md:w-10 h-16 md:h-20 bg-gradient-to-t from-yellow-300 via-yellow-100 to-transparent rounded-[50%] opacity-0 blur-sm transition-all duration-500 delay-75 transform scale-y-0 origin-bottom"></div>
+                    <div id="bunsen-base" class="w-full h-3 md:h-4 bg-gray-400 rounded-t relative z-10 border-t border-gray-500 shadow-md"></div>
+                </div>
+            </div>
+            
+            <!-- Instructions Overlay (fades out) -->
+            <div id="instructions" class="absolute top-4 right-4 bg-blue-100 border border-blue-300 text-blue-800 px-4 py-2 rounded-lg text-sm backdrop-blur pointer-events-none shadow-md animate-pulse">
+                👆 Touch/Drag on rods to measure!
+            </div>
+        </div>
+
+        <!-- Controls Dashboard -->
+        <div class="w-full grid grid-cols-1 md:grid-cols-12 gap-4 pb-8">
+            
+            <!-- Playback Controls (Width 5/12) -->
+            <div class="md:col-span-5 bg-white p-4 md:p-5 rounded-2xl border border-gray-200 shadow-sm">
+                <h2 class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-4">Master Controls</h2>
+                <div class="flex gap-3 mb-5">
+                    <button id="btnStart" class="btn-glow flex-1 bg-gradient-to-r from-emerald-500 to-green-600 text-white font-bold text-lg py-4 px-6 rounded-xl shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 touch-manipulation">
+                        <span class="text-xl">▶</span> Start
+                    </button>
+                    <button id="btnReset" class="btn-glow flex-1 bg-gradient-to-r from-rose-500 to-red-600 text-white font-bold text-lg py-4 px-6 rounded-xl shadow-md shadow-rose-500/20 flex items-center justify-center gap-2 touch-manipulation">
+                        <span class="text-xl">↺</span> Reset
+                    </button>
+                </div>
+                <div class="bg-gray-50 rounded-xl p-4 border border-gray-200">
+                    <div class="flex items-center justify-between text-base mb-4">
+                        <span class="text-blue-700 font-bold">🔥 Flame Power</span>
+                        <span class="text-sm text-gray-500 font-bold">100%</span>
+                    </div>
+                    <input type="range" id="heatInput" min="0" max="100" value="100" class="w-full">
+                </div>
+            </div>
+
+            <!-- View Options (Width 4/12) -->
+            <div class="md:col-span-4 bg-white p-4 md:p-5 rounded-2xl border border-gray-200 shadow-sm">
+                <h2 class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-4">View Mode</h2>
+                <div class="space-y-4">
+                    <label class="group cursor-pointer block touch-manipulation">
+                        <input type="radio" name="viewMode" value="macro" checked class="peer hidden">
+                        <div class="bg-gray-50 peer-checked:bg-blue-50 peer-checked:border-blue-400 border border-gray-200 rounded-xl p-4 flex items-center gap-4 transition-all shadow-sm">
+                            <div class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-400 to-blue-600 flex items-center justify-center text-sm font-bold text-white shadow">M</div>
+                            <div>
+                                <span class="block text-base font-bold text-gray-800">Macroscopic</span>
+                                <span class="block text-xs text-gray-500">See heat flow colors</span>
+                            </div>
+                        </div>
+                    </label>
+                    <label class="group cursor-pointer block touch-manipulation">
+                        <input type="radio" name="viewMode" value="micro" class="peer hidden">
+                        <div class="bg-gray-50 peer-checked:bg-purple-50 peer-checked:border-purple-400 border border-gray-200 rounded-xl p-4 flex items-center gap-4 transition-all shadow-sm">
+                            <div class="w-10 h-10 rounded-full bg-gradient-to-br from-purple-400 to-purple-600 flex items-center justify-center text-sm font-bold text-white shadow">µ</div>
+                            <div>
+                                <span class="block text-base font-bold text-gray-800">Particulate (Zoom)</span>
+                                <span class="block text-xs text-gray-500">See vibrating atoms</span>
+                            </div>
+                        </div>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Data & Legend (Width 3/12) -->
+            <div class="md:col-span-3 bg-white p-4 md:p-5 rounded-2xl border border-gray-200 shadow-sm flex flex-col justify-between">
+                <h2 class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-4">Materials</h2>
+                <div class="space-y-3 text-sm flex-grow">
+                    <div class="flex items-center gap-3 p-2 rounded-lg bg-gray-100 border border-gray-200">
+                        <span class="w-4 h-4 rounded-full bg-[#b87333] shadow shadow-[#b87333]/50"></span>
+                        <span class="font-medium text-gray-700">Copper</span>
+                    </div>
+                    <div class="flex items-center gap-3 p-2 rounded-lg bg-gray-100 border border-gray-200">
+                        <span class="w-4 h-4 rounded-full bg-[#8c8c8c] shadow shadow-[#8c8c8c]/50"></span>
+                        <span class="font-medium text-gray-700">Iron</span>
+                    </div>
+                    <div class="flex items-center gap-3 p-2 rounded-lg bg-gray-100 border border-gray-200">
+                        <span class="w-4 h-4 rounded-full bg-[#88ccdd] shadow shadow-[#88ccdd]/50"></span>
+                        <span class="font-medium text-gray-700">Glass</span>
+                    </div>
+                </div>
+                <!-- Mini Heat Map Scale -->
+                <div class="mt-4 pt-4 border-t border-gray-200">
+                    <div class="flex justify-between text-[10px] text-gray-500 font-bold mb-1">
+                        <span>25°C</span>
+                        <span>100°C</span>
+                    </div>
+                    <div class="h-3 w-full rounded-full bg-gradient-to-r from-blue-600 via-green-500 via-yellow-400 to-red-600 shadow-inner"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        /**
+         * Simulation Logic
+         */
+        
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false }); 
+        let animationId;
+        
+        // State
+        const state = {
+            running: false,
+            time: 0,
+            viewMode: 'macro', 
+            heatSourceTemp: 100, 
+            ambientTemp: 25,     
+            rods: []
+        };
+
+        // Configuration
+        const CONFIG = {
+            rodLength: 40, 
+            segmentWidth: 0,
+            rodHeight: 70, 
+            spacing: 120,
+            simSpeed: 0.04 
+        };
+
+        // Materials Data
+        const MATERIALS = [
+            { name: "Copper", baseColor: "#b87333", k: 0.95 },
+            { name: "Iron",   baseColor: "#6a6a6a", k: 0.45 }, 
+            { name: "Glass",  baseColor: "#aed9e0", k: 0.06 }  
+        ];
+
+        class Rod {
+            constructor(material, yPos) {
+                this.material = material;
+                this.y = yPos;
+                this.segments = new Float32Array(CONFIG.rodLength).fill(state.ambientTemp);
+                this.particles = []; 
+                this.initParticles();
+            }
+
+            initParticles() {
+                for(let i=0; i<CONFIG.rodLength; i++) {
+                    for(let r=0; r<3; r++) {
+                        this.particles.push({
+                            segmentIndex: i,
+                            row: r,
+                            phase: Math.random() * Math.PI * 2,
+                            offsetY: 0 // Set to 0 to prevent initial overlapping
+                        });
+                    }
+                }
+            }
+
+            update() {
+                let currentTemps = new Float32Array(this.segments);
+                let newTemps = new Float32Array(CONFIG.rodLength);
+                
+                // Use substeps to keep the math stable while speeding up heat transfer 
+                // so Copper can reach 100°C across its whole length in ~100 seconds.
+                const SUBSTEPS = 8;
+                const effectiveSimSpeed = CONFIG.simSpeed * 45; 
+                const dt = effectiveSimSpeed / SUBSTEPS;
+
+                for (let step = 0; step < SUBSTEPS; step++) {
+                    if (state.running) {
+                        currentTemps[0] = state.heatSourceTemp; 
+                        newTemps[0] = state.heatSourceTemp;      
+                    } else {
+                         const currentT = currentTemps[0];
+                         newTemps[0] = currentT + (state.ambientTemp - currentT) * (0.05 / SUBSTEPS);
+                         currentTemps[0] = newTemps[0];
+                    }
+
+                    for (let i = 1; i < CONFIG.rodLength; i++) {
+                        const T = currentTemps[i];
+                        const T_prev = currentTemps[i-1];
+                        // Insulated end: rightmost segment boundary is its own temperature
+                        const T_next = (i < CONFIG.rodLength - 1) ? currentTemps[i+1] : T;
+
+                        const heatFlow = this.material.k * (T_prev - T) + this.material.k * (T_next - T);
+                        
+                        // Disable ambient heat loss while running to allow reaching max flame temp uniformly
+                        const heatLoss = state.running ? 0 : 0.00005 * (T - state.ambientTemp);
+
+                        newTemps[i] = T + (heatFlow - heatLoss) * dt;
+                    }
+                    
+                    currentTemps.set(newTemps);
+                }
+                
+                this.segments = newTemps;
+            }
+        }
+
+        function init() {
+            resizeCanvas();
+            const totalHeight = canvas.height;
+            const startY = totalHeight * 0.15;
+            
+            state.rods = MATERIALS.map((mat, index) => {
+                return new Rod(mat, startY + (index * CONFIG.spacing));
+            });
+            draw();
+        }
+
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            
+            // Responsive sizing based on height
+            CONFIG.rodHeight = Math.min(70, canvas.height / 5); 
+            CONFIG.spacing = canvas.height / 3.5;
+            CONFIG.segmentWidth = (canvas.width - (canvas.width > 600 ? 120 : 60)) / CONFIG.rodLength; 
+        }
+
+        function update() {
+            if (state.running) {
+                state.time += 0.05;
+                document.getElementById('timerDisplay').textContent = state.time.toFixed(1) + 's';
+                state.rods.forEach(rod => rod.update());
+            }
+            
+            draw();
+            animationId = requestAnimationFrame(update);
+        }
+
+        function getHeatRGB(temp) {
+            const minT = 25;
+            const maxT = 100;
+            let ratio = (temp - minT) / (maxT - minT);
+            ratio = Math.max(0, Math.min(1, ratio));
+
+            let r, g, b;
+            
+            if (ratio < 0.25) { 
+                r = 0; g = Math.floor(ratio * 4 * 255); b = 255;
+            } else if (ratio < 0.5) { 
+                r = 0; g = 255; b = Math.floor(255 - (ratio - 0.25) * 4 * 255);
+            } else if (ratio < 0.75) { 
+                r = Math.floor((ratio - 0.5) * 4 * 255); g = 255; b = 0;
+            } else { 
+                r = 255; g = Math.floor(255 - (ratio - 0.75) * 4 * 255); b = 0;
+            }
+            
+            return {r, g, b};
+        }
+
+        function draw() {
+            // Light Theme Background
+            ctx.fillStyle = '#ffffff'; 
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const startX = canvas.width > 600 ? 100 : 50; // Responsive Left Margin
+            
+            // Draw visual connection to flame (Subtle warm glow on white background)
+            if (state.running || state.time > 0) {
+                 const glow = ctx.createRadialGradient(startX, canvas.height/2, 10, startX, canvas.height/2, 300);
+                 glow.addColorStop(0, 'rgba(255, 120, 0, 0.15)');
+                 glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                 ctx.fillStyle = glow;
+                 ctx.fillRect(0,0,canvas.width, canvas.height);
+            }
+
+            state.rods.forEach(rod => {
+                // Light Theme Text Color for Rod Names
+                ctx.fillStyle = '#475569'; 
+                ctx.font = 'bold 14px "Fredoka", sans-serif';
+                ctx.fillText(rod.material.name, 10, rod.y + CONFIG.rodHeight/2 + 5);
+
+                if (state.viewMode === 'macro') {
+                    for(let i=0; i<CONFIG.rodLength; i++) {
+                        const rgb = getHeatRGB(rod.segments[i]);
+                        const x = startX + (i * CONFIG.segmentWidth);
+                        
+                        ctx.fillStyle = `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`;
+                        ctx.fillRect(x, rod.y, CONFIG.segmentWidth + 1, CONFIG.rodHeight);
+                    }
+
+                    // 3D Lighting effect for rods (adapted for light theme)
+                    const grad = ctx.createLinearGradient(0, rod.y, 0, rod.y + CONFIG.rodHeight);
+                    grad.addColorStop(0, 'rgba(255,255,255,0.4)');
+                    grad.addColorStop(0.2, 'rgba(255,255,255,0.7)');
+                    grad.addColorStop(0.5, 'rgba(255,255,255,0)');
+                    grad.addColorStop(1, 'rgba(0,0,0,0.15)'); 
+                    
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(startX, rod.y, CONFIG.rodLength * CONFIG.segmentWidth, CONFIG.rodHeight);
+
+                } else {
+                    // Microscopic View: Light border for the container
+                    ctx.strokeStyle = '#cbd5e1';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(startX, rod.y, CONFIG.segmentWidth * CONFIG.rodLength, CONFIG.rodHeight);
+
+                    // Save context and apply clipping path to keep particles strictly inside the rod
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.rect(startX, rod.y, CONFIG.segmentWidth * CONFIG.rodLength, CONFIG.rodHeight);
+                    ctx.clip();
+
+                    const cellWidth = CONFIG.segmentWidth;
+                    const cellHeight = CONFIG.rodHeight / 3;
+                    
+                    // Ensure base radius fits comfortably within the grid cell
+                    const particleRadius = Math.min(cellWidth, cellHeight) * 0.35;
+
+                    rod.particles.forEach(p => {
+                        const temp = rod.segments[p.segmentIndex];
+                        const rgb = getHeatRGB(temp);
+                        
+                        // Calculate maximum safe vibration amplitude to guarantee no overlaps
+                        const maxAmplitude = Math.max(0, Math.min(cellWidth, cellHeight) / 2 - particleRadius - 0.5);
+                        
+                        // Base amplitude on temp: more aggressive scaling for an obvious visual difference
+                        let rawAmplitude = 1.0 + Math.max(0, temp - 25) * 0.15;
+                        const amplitude = Math.min(rawAmplitude, maxAmplitude);
+                        
+                        // Increase vibration SPEED (frequency) as temperature rises
+                        const speed = 0.15 + Math.max(0, temp - 25) * 0.01;
+                        p.phase += speed;
+                        
+                        // Use unique multipliers for X and Y to make the vibration look chaotic/random
+                        const vibrateX = Math.sin(p.phase) * amplitude;
+                        const vibrateY = Math.cos(p.phase * 1.3) * amplitude;
+
+                        const cx = startX + (p.segmentIndex * cellWidth) + (cellWidth/2);
+                        const cy = rod.y + (p.row * cellHeight) + (cellHeight/2) + p.offsetY;
+
+                        const drawX = cx + vibrateX;
+                        const drawY = cy + vibrateY;
+
+                        // Distinct solid particles with sharp boundaries
+                        ctx.beginPath();
+                        ctx.arc(drawX, drawY, particleRadius, 0, Math.PI*2);
+                        
+                        // Solid fill based on temperature
+                        ctx.fillStyle = `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`;
+                        ctx.fill();
+                        
+                        // Subtle dark border to make individual particles stand out
+                        ctx.lineWidth = 1;
+                        ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+                        ctx.stroke();
+                    });
+                    
+                    // Restore context to remove clipping for the next elements
+                    ctx.restore();
+                }
+            });
+        }
+
+        // --- Interaction Handlers (Touch & Mouse) ---
+
+        const btnStart = document.getElementById('btnStart');
+        const btnReset = document.getElementById('btnReset');
+        const heatInput = document.getElementById('heatInput');
+        const flameOuter = document.getElementById('flame-outer');
+        const flameInner = document.getElementById('flame-inner');
+        const viewRadios = document.querySelectorAll('input[name="viewMode"]');
+        const tooltip = document.getElementById('sensor-tooltip');
+        const toolTemp = document.getElementById('tooltip-temp');
+        const instructions = document.getElementById('instructions');
+
+        // Connect Flame Power Slider
+        heatInput.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value);
+            state.heatSourceTemp = val;
+            
+            const intensity = val / 100;
+            if (state.running) {
+                flameOuter.style.opacity = intensity;
+                flameInner.style.opacity = intensity;
+            }
+        });
+
+        btnStart.addEventListener('click', () => {
+            if (!state.running) {
+                state.running = true;
+                btnStart.innerHTML = "<span>⏸</span> Pause";
+                btnStart.classList.replace('from-emerald-500', 'from-amber-500');
+                btnStart.classList.replace('to-green-600', 'to-orange-500');
+                
+                const intensity = state.heatSourceTemp / 100;
+                flameOuter.classList.remove('scale-y-0', 'opacity-0');
+                flameInner.classList.remove('scale-y-0', 'opacity-0');
+                flameOuter.style.opacity = intensity;
+                flameInner.style.opacity = intensity;
+                
+                instructions.style.opacity = '0';
+            } else {
+                state.running = false;
+                btnStart.innerHTML = "<span>▶</span> Resume";
+                btnStart.classList.replace('from-amber-500', 'from-emerald-500');
+                btnStart.classList.replace('to-orange-500', 'to-green-600');
+            }
+        });
+
+        btnReset.addEventListener('click', () => {
+            state.running = false;
+            state.time = 0;
+            document.getElementById('timerDisplay').textContent = "00.0s";
+            
+            state.rods.forEach(rod => {
+                rod.segments.fill(state.ambientTemp);
+            });
+
+            btnStart.innerHTML = "<span>▶</span> Start";
+            btnStart.classList.replace('from-amber-500', 'from-emerald-500');
+            btnStart.classList.replace('to-orange-500', 'to-green-600');
+            
+            flameOuter.classList.add('scale-y-0', 'opacity-0');
+            flameInner.classList.add('scale-y-0', 'opacity-0');
+            
+            draw();
+        });
+
+        viewRadios.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                state.viewMode = e.target.value;
+                draw();
+            });
+        });
+
+        // Unified Interaction Handler for Touch and Mouse
+        function handleInteraction(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+            
+            // Responsive start X
+            const startX = canvas.width > 600 ? 100 : 50;
+            const totalWidth = CONFIG.rodLength * CONFIG.segmentWidth;
+
+            if (x >= startX && x <= startX + totalWidth) {
+                const rod = state.rods.find(r => y >= r.y && y <= r.y + CONFIG.rodHeight);
+                
+                if (rod) {
+                    const segmentIndex = Math.floor((x - startX) / CONFIG.segmentWidth);
+                    if (segmentIndex >= 0 && segmentIndex < CONFIG.rodLength) {
+                        const temp = rod.segments[segmentIndex];
+                        
+                        tooltip.style.display = 'block';
+                        tooltip.style.left = (clientX - rect.left) + 'px';
+                        tooltip.style.top = (rod.y - 15) + 'px';
+                        toolTemp.textContent = temp.toFixed(1);
+                        
+                        const rgb = getHeatRGB(temp);
+                        toolTemp.style.color = `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`;
+                        
+                        return true; // Interaction handled
+                    }
+                }
+            }
+            return false;
+        }
+
+        // MOUSE Events
+        canvas.addEventListener('mousemove', (e) => {
+            if (handleInteraction(e.clientX, e.clientY)) {
+                canvas.style.cursor = 'crosshair';
+            } else {
+                canvas.style.cursor = 'default';
+                tooltip.style.display = 'none';
+            }
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            tooltip.style.display = 'none';
+        });
+
+        // TOUCH Events (For iPad/Mobile)
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault(); // Prevent scrolling while touching canvas
+            const touch = e.touches[0];
+            handleInteraction(touch.clientX, touch.clientY);
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault(); // Prevent scrolling while dragging on canvas
+            const touch = e.touches[0];
+            handleInteraction(touch.clientX, touch.clientY);
+        }, { passive: false });
+
+        canvas.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            tooltip.style.display = 'none'; // Hide when finger lifted
+        }, { passive: false });
+
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+            init(); 
+        });
+
+        // Initial Start
+        init();
+        update();
+
+    </script>
+</body>
+</html>
